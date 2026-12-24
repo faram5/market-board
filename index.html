@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Market board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+:root{--bg:#0B1017;--card:#131A24;--well:#0F1722;--line:#222C3A;--text:#E8EDF4;--soft:#C9D2DE;--mute:#9AA7B8;--up:#5FD6B3;--dn:#F08A52;--amber:#F2C14E}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
+body{color:var(--text);font-family:Inter,system-ui,sans-serif}
+#stage{position:absolute;left:0;top:0;width:1280px;height:800px;box-sizing:border-box;padding:20px;display:flex;flex-direction:column;gap:16px;transform-origin:0 0}
+.num{font-family:'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums}
+.lab{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-sizing:border-box;display:flex;flex-direction:column}
+.col{display:flex;flex-direction:column;gap:16px;min-height:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hint{font-size:12px;color:var(--mute)}
+.line{border-top:1px solid var(--line)}
+.up{color:var(--up)}.dn{color:var(--dn)}.mute{color:var(--mute)}.amber{color:var(--amber)}
+#grid{flex:1;min-height:0;display:grid;grid-template-columns:360px minmax(0,1fr) 420px;gap:16px;transition:opacity .4s}
+#grid.stale{opacity:.45;filter:grayscale(1)}
+.pill{font-size:12px;border:1px solid var(--line);padding:5px 10px;border-radius:999px;color:var(--mute);white-space:nowrap}
+.post{text-align:center;padding:10px 0;border-radius:8px;font-size:13px;font-weight:700;letter-spacing:.04em;background:var(--well);color:var(--mute);border:1px solid var(--line)}
+.tag{text-align:center;padding:2px 0;border-radius:999px;font-size:12px;font-weight:600;background:var(--well);color:var(--mute)}
+.tag.due{background:var(--amber);color:var(--bg)}
+.mini{background:var(--well);border-radius:10px;padding:12px}
+.reveal{animation:reveal 1.8s ease-out both}
+@keyframes reveal{from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){.reveal{animation:none}}
+#gear{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--mute);font-size:13px;font-weight:600;cursor:pointer}
+#panel{position:fixed;inset:0;background:rgba(5,8,12,.86);display:none;align-items:center;justify-content:center;z-index:9}
+#panel.on{display:flex}
+#panel form{width:min(720px,92vw);max-height:92vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+#panel label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--soft)}
+#panel input,#panel textarea,#panel select{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px Inter,sans-serif}
+#panel textarea{min-height:130px;resize:vertical}
+#panel button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--well);color:var(--text);font:600 14px Inter,sans-serif;cursor:pointer}
+#panel button.go{background:var(--amber);color:var(--bg);border-color:var(--amber)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="row" style="height:44px">
+    <div style="display:flex;align-items:baseline;gap:16px">
+      <h1 class="num" style="margin:0;font-size:26px;font-weight:700">Markets</h1>
+      <div id="clock" style="font-size:15px;color:var(--mute)"></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div id="staleBanner" style="display:none;font-size:13px;font-weight:600;color:var(--bg);background:var(--amber);padding:6px 12px;border-radius:999px"></div>
+      <div id="asof" style="font-size:13px;color:var(--mute)"></div>
+      <div id="demoPill" class="pill" style="display:none">Sample values</div>
+      <button id="gear" type="button" aria-label="Open settings">Set</button>
+    </div>
+  </div>
+
+  <div id="grid">
+    <div class="col">
+      <div class="card" style="gap:10px">
+        <div class="lab">Council posture</div>
+        <div id="postures" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px"></div>
+        <div id="postureRule" style="font-size:14px;line-height:1.35;min-height:38px"></div>
+        <div class="hint">Sets how fast you buy, never whether you sell.</div>
+      </div>
+      <div class="card" style="flex:1;gap:12px">
+        <div class="lab">Market weather</div>
+        <div style="display:flex;align-items:center;gap:16px">
+          <svg id="wxIcon" viewBox="0 0 80 80" role="img" aria-label="Weather icon" style="width:84px;height:84px;flex:none"></svg>
+          <div>
+            <div id="wxLabel" class="num" style="font-size:36px;font-weight:700;line-height:1.1"></div>
+            <div id="wxNote" style="font-size:14px;color:var(--soft);margin-top:6px"></div>
+          </div>
+        </div>
+        <div id="wxRows" style="flex:1;display:flex;flex-direction:column;justify-content:space-around;font-size:15px"></div>
+      </div>
+      <div class="card" style="gap:8px">
+        <div class="row"><div class="lab">Market sentiment</div><div class="hint">Crowd mood</div></div>
+        <div style="display:flex;align-items:center;gap:16px">
+          <svg viewBox="0 0 180 98" role="img" aria-label="Fear and greed dial" style="width:146px;height:80px;flex:none">
+            <path d="M16 90 A74 74 0 0 1 30.13 46.5" fill="none" stroke="#4F8FE8" stroke-width="14"/>
+            <path d="M31.4 44.8 A74 74 0 0 1 67.13 19.62" fill="none" stroke="#8DB6F0" stroke-width="14"/>
+            <path d="M69.2 19 A74 74 0 0 1 110.8 19" fill="none" stroke="#B9C3D0" stroke-width="14"/>
+            <path d="M112.87 19.62 A74 74 0 0 1 148.6 44.8" fill="none" stroke="#F2C14E" stroke-width="14"/>
+            <path d="M149.87 46.5 A74 74 0 0 1 164 90" fill="none" stroke="#E0951A" stroke-width="14"/>
+            <g id="needle" transform="rotate(0 90 90)"><line x1="90" y1="90" x2="90" y2="30" stroke="#E8EDF4" stroke-width="3.5" stroke-linecap="round"/></g>
+            <circle cx="90" cy="90" r="7" fill="#E8EDF4"/>
+          </svg>
+          <div style="min-width:0">
+            <div style="display:flex;align-items:baseline;gap:10px">
+              <div id="sentNum" class="num" style="font-size:44px;font-weight:700;line-height:1;display:none"></div>
+              <div id="sentLabel" class="num" style="font-size:26px;font-weight:700;line-height:1.1;white-space:nowrap"></div>
+            </div>
+            <div id="sentRead" style="font-size:14px;color:var(--soft);margin-top:6px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card" style="gap:12px">
+        <div class="row"><div class="lab">Market now</div><div id="spyTrend" class="pill" style="font-weight:600"></div></div>
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px">
+          <div>
+            <div style="font-size:15px;color:var(--soft);font-weight:600">SPY · S&amp;P 500</div>
+            <div id="spyPx" class="num" style="font-size:68px;font-weight:700;line-height:1"></div>
+            <div id="spyChg" class="num" style="font-size:20px;font-weight:600;margin-top:6px"></div>
+          </div>
+          <svg id="spark" viewBox="0 0 200 90" role="img" aria-label="SPY price today" style="width:200px;height:90px"></svg>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+          <div class="mini" id="miniQQQ"></div>
+          <div class="mini" id="miniIWM"></div>
+        </div>
+      </div>
+      <div class="card" style="flex:1;min-height:0;gap:8px">
+        <div class="row"><div class="lab">Sectors today</div><div id="breadth" class="hint"></div></div>
+        <div id="sectors" style="flex:1;display:flex;flex-direction:column;justify-content:space-between"></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card">
+        <div class="row" style="margin-bottom:6px"><div class="lab">Your plan</div><div class="hint">Updated after each council run</div></div>
+        <div id="plan"></div>
+      </div>
+      <div class="card" style="flex:1;min-height:0">
+        <div class="row" style="margin-bottom:6px"><div class="lab">Your names</div><div class="hint">No prices, no dollars</div></div>
+        <div id="names" style="flex:1;display:flex;flex-direction:column;justify-content:space-between"></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 14px">
+    <div class="num" style="flex:none;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--bg);background:var(--amber);padding:4px 10px;border-radius:6px">NEXT UP</div>
+    <div id="events" style="display:flex;gap:16px;flex:none"></div>
+    <div style="flex:none;width:1px;height:20px;background:var(--line)"></div>
+    <div id="news" style="position:relative;flex:1;min-width:0;height:100%"></div>
+  </div>
+</div>
+
+<div id="panel">
+  <form id="form">
+    <div style="grid-column:1/3;font:700 20px 'Space Grotesk',sans-serif">Board settings</div>
+    <label>Finnhub key (prices, news, earnings)<input id="fFh" autocomplete="off" spellcheck="false"></label>
+    <label>Twelve Data key (200-day averages)<input id="fTd" autocomplete="off" spellcheck="false"></label>
+    <label>Your names, one ticker per line. Add ! for "Review due"<textarea id="fNames" spellcheck="false"></textarea></label>
+    <label>Your plan, one line each: Label | value. Start a value with ! to flag it<textarea id="fPlan" spellcheck="false"></textarea></label>
+    <label>Calendar, one line each: YYYY-MM-DD | what<textarea id="fEvents" spellcheck="false"></textarea></label>
+    <label>Council posture<select id="fPosture"><option>NORMAL</option><option>CAUTIOUS</option><option>DEFENSIVE</option></select></label>
+    <button type="button" id="fCancel">Cancel</button>
+    <button type="submit" class="go">Save and reload</button>
+  </form>
+</div>
+
+<script>
+'use strict';
+// ---------- settings (kept on this device only) ----------
+var DEF = {fh:'', td:'', names:[], posture:'CAUTIOUS',
+  plan:[['Positions held','—'],['Next index tranche','—'],['Rulings not yet acted on','—'],['Reviews due','—'],['Trades without a ruling · 30 days','—'],['Council quarterly review','—']],
+  events:[['2027-01-27','Fed decision'],['2027-03-17','Fed decision'],['2027-04-28','Fed decision'],['2027-06-09','Fed decision'],['2027-07-28','Fed decision'],['2027-09-15','Fed decision'],['2027-11-17','Fed decision']]};
+function store(k, v){ try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+var S = Object.assign({}, DEF, store('mb.settings') || {});
+var DEMO = location.hash === '#demo';
+var SECT = {XLK:'Technology',XLC:'Communications',XLY:'Discretionary',XLF:'Financials',XLI:'Industrials',XLB:'Materials',XLV:'Health care',XLP:'Staples',XLRE:'Real estate',XLU:'Utilities',XLE:'Energy'};
+var NAMES = S.names.map(function (s) { return {t: s.replace('!', '').trim().toUpperCase(), due: s.indexOf('!') >= 0}; }).filter(function (n) { return n.t; }).slice(0, 10);
+var QUOTED = uniq(['SPY','QQQ','IWM','IEF','HYG','VIXY'].concat(Object.keys(SECT), NAMES.map(function (n) { return n.t; })));
+var D = {q:{}, status:null, news:[], lastGood:0, lastTry:0, lastNews:0, failed:false, err:'', tdErr:''};
+function uniq(a){ return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+function nyDate(d){ return new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(d || new Date()); }
+function ptTime(ms){ return new Date(ms).toLocaleTimeString('en-US', {timeZone:'America/Los_Angeles', hour:'numeric', minute:'2-digit'}); }
+var DAY = store('mb.daily'); if (!DAY || DAY.date !== nyDate()) DAY = {date:nyDate(), sma200:{}, sma50:{}, sma125:{}, ret20:{}, earn:{}, done:[], earnDone:false, spark:[]};
+function saveDay(){ store('mb.daily', DAY); }
+
+// ---------- tiny DOM helpers (text is always set as text, never as HTML) ----------
+function $(id){ return document.getElementById(id); }
+function el(tag, css, text, cls){ var e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function fill(node, kids){ node.textContent = ''; kids.forEach(function (k) { if (k) node.appendChild(k); }); return node; }
+function svg(node, markup){ node.innerHTML = markup; } // fixed markup from this file only
+function pct(x, d){ return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d == null ? 2 : d) + '%'; }
+function clamp(x){ return Math.max(0, Math.min(100, x)); }
+
+// ---------- data feeds ----------
+function getJSON(url){ return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+// Finnhub calls go through a short queue: three at a time, with a retry when the service says "too many requests".
+var fq = [], fBusy = 0;
+function fh(path, p){ p.token = S.fh; return new Promise(function (res, rej) { fq.push({url:'https://finnhub.io/api/v1/' + path + '?' + new URLSearchParams(p), res:res, rej:rej, tries:0}); pump(); }); }
+function pump(){
+  while (fBusy < 3 && fq.length) (function (job) {
+    fBusy++;
+    fetch(job.url).then(function (r) {
+      if (r.status === 429 && job.tries < 3) { job.tries++; setTimeout(function () { fq.push(job); pump(); }, 2000 * job.tries); return; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json().then(job.res);
+    }).catch(function (e) { D.err = 'Price feed: ' + (e && e.message || 'no connection'); job.rej(e); }).then(function () { fBusy--; setTimeout(pump, 150); });
+  })(fq.shift());
+}
+function td(path, p){ p.apikey = S.td; return getJSON('https://api.twelvedata.com/' + path + '?' + new URLSearchParams(p)).then(function (j) { if (j && j.status === 'error') throw new Error(j.message || 'error ' + j.code); return j; }).catch(function (e) { D.tdErr = 'Averages feed: ' + String(e && e.message || 'no connection').slice(0, 90); throw e; }); }
+function perSym(j, list, pick){ var out = {}; list.forEach(function (s) { var o = list.length === 1 && j.values ? j : j[s]; var v = o && o.values ? pick(o.values) : null; if (v != null && isFinite(v)) out[s] = v; }); return out; }
+function sma(period, list, into){ if (!list.length) return Promise.resolve(); return td('sma', {symbol:list.join(','), interval:'1day', time_period:period, outputsize:1}).then(function (j) { var got = perSym(j, list, function (v) { return +v[0].sma; }); if (!Object.keys(got).length) { D.tdErr = 'Averages feed: no values returned'; throw new Error('empty'); } Object.assign(into, got); }); }
+
+function cycleQuotes(){
+  D.lastTry = Date.now();
+  var got = 0, quiet = function () {};
+  var jobs = QUOTED.map(function (s) { return fh('quote', {symbol:s}).then(function (j) { if (j && j.c) { D.q[s] = {c:j.c, dp:j.dp, d:j.d, pc:j.pc}; got++; render(); } }).catch(quiet); });
+  jobs.push(fh('stock/market-status', {exchange:'US'}).then(function (j) { D.status = j; }).catch(quiet));
+  return Promise.all(jobs).then(function () {
+    if (got >= QUOTED.length / 2) { D.lastGood = Date.now(); D.failed = false; D.err = ''; } else D.failed = true;
+    var spy = D.q.SPY; if (got && spy && D.status && D.status.isOpen) { DAY.spark.push(spy.c); if (DAY.spark.length > 120) DAY.spark.shift(); saveDay(); }
+    render();
+  });
+}
+function cycleNews(){
+  D.lastNews = Date.now();
+  var to = nyDate(), from = nyDate(new Date(Date.now() - 864e5)), cut = Date.now() / 1000 - 18 * 3600, all = [];
+  return Promise.all(NAMES.map(function (n) { return fh('company-news', {symbol:n.t, from:from, to:to}).then(function (a) { (a || []).forEach(function (x) { if (x.datetime > cut && x.headline) all.push({t:n.t, h:x.headline, at:x.datetime * 1000}); }); }).catch(function () {}); })).then(function () {
+    var seen = {}; D.news = all.sort(function (a, b) { return b.at - a.at; }).filter(function (x) { if (seen[x.h]) return false; seen[x.h] = 1; return true; }).slice(0, 3); newsIdx = 0; renderNews();
+  });
+}
+function cycleEarnings(){
+  if (DAY.earnDone) return Promise.resolve();
+  var from = nyDate(), to = nyDate(new Date(Date.now() + 100 * 864e5));
+  return Promise.all(NAMES.map(function (n) { return fh('calendar/earnings', {symbol:n.t, from:from, to:to}).then(function (j) { var a = (j && j.earningsCalendar || []).map(function (x) { return x.date; }).sort(); if (a[0]) DAY.earn[n.t] = a[0]; }).catch(function () {}); })).then(function () { DAY.earnDone = true; saveDay(); render(); });
+}
+// Twelve Data allows 8 requests a minute on the free plan, so the daily numbers load in five steps, one a minute.
+function dailyStep(){
+  var t200 = uniq(['SPY','QQQ','IWM'].concat(NAMES.map(function (n) { return n.t; }))), f50 = Object.keys(SECT).concat(['IEF','VIXY']);
+  var steps = [
+    function () { return sma(200, t200.slice(0, 7), DAY.sma200); },
+    function () { return Promise.all([sma(200, t200.slice(7), DAY.sma200), sma(125, ['SPY'], DAY.sma125)]); },
+    function () { return sma(50, f50.slice(0, 7), DAY.sma50); },
+    function () { return sma(50, f50.slice(7), DAY.sma50); },
+    function () { var l = ['SPY','TLT','HYG','IEF']; return td('time_series', {symbol:l.join(','), interval:'1day', outputsize:21}).then(function (j) { var got = perSym(j, l, function (v) { return v.length > 20 ? v[0].close / v[20].close - 1 : null; }); if (!Object.keys(got).length) throw new Error('empty'); Object.assign(DAY.ret20, got); }); }
+  ];
+  for (var i = 0; i < steps.length; i++) if (DAY.done.indexOf(i) < 0) { (function (k) { steps[k]().then(function () { DAY.done.push(k); D.tdErr = ''; saveDay(); render(); }).catch(function () { render(); }); })(i); return; }
+}
+
+// ---------- the three readings ----------
+function weather(){
+  var q = D.q, ief = q.IEF && DAY.sma50.IEF ? q.IEF.c > DAY.sma50.IEF : null;
+  var stress = DAY.ret20.HYG != null && DAY.ret20.IEF != null ? DAY.ret20.HYG - DAY.ret20.IEF >= 0 : null;
+  var trend = q.SPY && DAY.sma200.SPY ? q.SPY.c > DAY.sma200.SPY : null;
+  var rows = [['Interest rates', ief, 'Falling', 'Rising'], ['Borrowing stress', stress, 'Low', 'High'], ['Market trend', trend, 'Up', 'Down']];
+  var known = rows.filter(function (r) { return r[1] != null; }), good = known.filter(function (r) { return r[1]; }).length;
+  var state = known.length < 3 ? 'Loading' : good === 3 ? 'Sunny' : good === 0 ? 'Stormy' : 'Mixed';
+  return {state:state, rows:rows};
+}
+function sentiment(){
+  var q = D.q, parts = [];
+  if (q.SPY && DAY.sma125.SPY) parts.push(clamp((q.SPY.c / DAY.sma125.SPY - 1) / 0.08 * 50 + 50));
+  var secs = Object.keys(SECT).filter(function (s) { return q[s] && DAY.sma50[s]; });
+  if (secs.length >= 8) parts.push(secs.filter(function (s) { return q[s].c > DAY.sma50[s]; }).length / secs.length * 100);
+  var r = DAY.ret20;
+  if (r.SPY != null && r.TLT != null) parts.push(clamp((r.SPY - r.TLT) / 0.10 * 50 + 50));
+  if (r.HYG != null && r.IEF != null) parts.push(clamp((r.HYG - r.IEF) / 0.04 * 50 + 50));
+  if (q.VIXY && DAY.sma50.VIXY) parts.push(clamp(50 - (q.VIXY.c / DAY.sma50.VIXY - 1) / 0.30 * 50));
+  if (parts.length < 3) return null;
+  return Math.round(parts.reduce(function (a, b) { return a + b; }, 0) / parts.length);
+}
+
+// ---------- drawing ----------
+var ICON = {
+  Sunny:'<circle cx="40" cy="40" r="17" fill="#F2C14E"/><path d="M40 8V16M40 64V72M8 40H16M64 40H72M17.4 17.4L23 23M57 57L62.6 62.6M17.4 62.6L23 57M57 23L62.6 17.4" stroke="#F2C14E" stroke-width="4" stroke-linecap="round"/>',
+  Mixed:'<circle cx="54" cy="28" r="13" fill="#F2C14E"/><ellipse cx="34" cy="52" rx="24" ry="13" fill="#B9C3D0"/><ellipse cx="46" cy="42" rx="16" ry="13" fill="#B9C3D0"/>',
+  Stormy:'<ellipse cx="36" cy="36" rx="26" ry="14" fill="#6B7B92"/><ellipse cx="50" cy="26" rx="17" ry="13" fill="#6B7B92"/><path d="M24 56L19 70M38 56L33 70M52 56L47 70M64 52L59 66" stroke="#8DB6F0" stroke-width="4" stroke-linecap="round"/>',
+  Loading:'<circle cx="40" cy="40" r="17" fill="none" stroke="#3A475A" stroke-width="4" stroke-dasharray="6 8"/>'};
+var RULE = {NORMAL:'Buy at your normal pace.', CAUTIOUS:'Spread any new buy over three or more tranches, across six weeks or more.', DEFENSIVE:'No new risk-sleeve buys. Core adds go to the index.'};
+var TONE = {NORMAL:'var(--up)', CAUTIOUS:'var(--amber)', DEFENSIVE:'var(--dn)'};
+
+function render(){
+  // header
+  var st = D.status, open = st && st.isOpen;
+  $('clock').textContent = !st ? '' : open ? 'Market open' : 'Market closed' + (st.holiday ? ' · ' + st.holiday : '');
+  $('asof').textContent = D.err && D.failed ? D.err : D.lastGood ? 'As of ' + ptTime(D.lastGood) + ' PT' : (S.fh || DEMO ? 'Loading…' : 'Add your keys in settings');
+  var stale = !DEMO && D.lastGood && Date.now() - D.lastGood > 20 * 60000 && (open || D.failed);
+  $('grid').className = stale ? 'stale' : '';
+  $('staleBanner').style.display = stale ? '' : 'none';
+  $('staleBanner').textContent = stale ? 'Feed stopped · last good ' + ptTime(D.lastGood) : '';
+  // posture
+  fill($('postures'), ['NORMAL','CAUTIOUS','DEFENSIVE'].map(function (p) { var e = el('div', p === S.posture ? 'background:' + TONE[p] + ';color:var(--bg);border-color:' + TONE[p] : '', p, 'post num'); return e; }));
+  $('postureRule').textContent = RULE[S.posture] || '';
+  // weather
+  var w = weather(), wc = {Sunny:'var(--up)', Mixed:'var(--soft)', Stormy:'var(--dn)', Loading:'var(--mute)'}[w.state];
+  svg($('wxIcon'), ICON[w.state]);
+  $('wxLabel').textContent = w.state === 'Loading' ? 'Loading…' : w.state; $('wxLabel').style.color = wc;
+  $('wxNote').textContent = {Sunny:'Conditions favour stocks', Mixed:'Some help, some drag', Stormy:'Conditions work against stocks', Loading:D.tdErr || 'Daily numbers arrive over five minutes'}[w.state];
+  fill($('wxRows'), w.rows.map(function (r) { var d = el('div', 'padding:10px 0', null, 'row line'); d.appendChild(el('div', '', r[0])); d.appendChild(el('div', 'font-weight:600', r[1] == null ? '—' : (r[1] ? r[2] + ' · helping' : r[3] + ' · hurting'), r[1] == null ? 'mute' : r[1] ? 'up' : 'dn')); return d; }));
+  // sentiment
+  var sc = sentiment();
+  var band = sc == null ? ['Loading…','var(--mute)',''] : sc < 25 ? ['Extreme fear','#6FA4EE','Crowd is scared'] : sc < 45 ? ['Fear','#8DB6F0','Crowd is wary'] : sc <= 55 ? ['Neutral','var(--soft)','No strong mood'] : sc < 75 ? ['Greed','var(--amber)','Crowd is confident'] : ['Extreme greed','#E0951A','Crowd is euphoric'];
+  $('needle').setAttribute('transform', 'rotate(' + ((sc == null ? 50 : sc) * 1.8 - 90) + ' 90 90)');
+  $('sentNum').style.display = sc != null && (sc < 25 || sc >= 75) ? '' : 'none'; $('sentNum').textContent = sc == null ? '' : sc;
+  $('sentLabel').textContent = band[0]; $('sentLabel').style.color = band[1]; $('sentRead').textContent = band[2];
+  // market now
+  var spy = D.q.SPY, s200 = DAY.sma200.SPY;
+  $('spyPx').textContent = spy ? spy.c.toFixed(2) : '—';
+  $('spyChg').textContent = spy ? (spy.d >= 0 ? '▲ +' : '▼ −') + Math.abs(spy.d).toFixed(2) + ' · ' + pct(spy.dp) : ''; $('spyChg').className = 'num ' + (spy && spy.d < 0 ? 'dn' : 'up');
+  var gap = spy && s200 ? (spy.c / s200 - 1) * 100 : null;
+  $('spyTrend').textContent = gap == null ? '200-day average loading' : (gap >= 0 ? '▲ Above' : '▼ Below') + ' 200-day by ' + Math.abs(gap).toFixed(1) + '%';
+  $('spyTrend').style.color = gap == null ? 'var(--mute)' : gap >= 0 ? 'var(--up)' : 'var(--dn)';
+  drawSpark(spy);
+  [['QQQ','Nasdaq 100'],['IWM','Small caps']].forEach(function (m) {
+    var q = D.q[m[0]], a = DAY.sma200[m[0]], above = q && a ? q.c > a : null, line = el('div', 'margin-top:4px', null, 'row');
+    line.appendChild(el('div', 'font-size:28px;font-weight:700', q ? q.c.toFixed(2) : '—', 'num'));
+    line.appendChild(el('div', 'font-size:15px;font-weight:600;white-space:nowrap', q ? (q.dp >= 0 ? '▲ ' : '▼ ') + pct(q.dp) : '', 'num ' + (q && q.dp < 0 ? 'dn' : 'up')));
+    fill($('mini' + m[0]), [el('div', 'font-size:13px;color:var(--soft);font-weight:600', m[0] + ' · ' + m[1]), line, el('div', 'font-size:12px;margin-top:4px', above == null ? '—' : above ? 'Above 200-day' : 'Below 200-day', above === false ? 'dn' : 'mute')]);
+  });
+  // sectors
+  var secs = Object.keys(SECT).filter(function (s) { return D.q[s]; }).sort(function (a, b) { return D.q[b].dp - D.q[a].dp; });
+  var span = Math.max(1.5, Math.ceil(Math.max.apply(null, secs.map(function (s) { return Math.abs(D.q[s].dp); }).concat([0])) * 2) / 2), ups = secs.filter(function (s) { return D.q[s].dp > 0; }).length;
+  $('breadth').textContent = secs.length ? ups + ' up · ' + (secs.length - ups) + ' down' : '';
+  fill($('sectors'), secs.map(function (s) {
+    var v = D.q[s].dp, wd = Math.abs(v) / span * 50, col = v >= 0 ? 'var(--up)' : 'var(--dn)', r = el('div', 'display:grid;grid-template-columns:104px minmax(0,1fr) 56px;align-items:center;gap:10px;font-size:13px');
+    var track = el('div', 'position:relative;height:12px;background:var(--well);border-radius:3px');
+    track.appendChild(el('div', 'position:absolute;left:50%;top:-3px;width:1px;height:18px;background:#3A475A'));
+    track.appendChild(el('div', 'position:absolute;top:0;height:12px;border-radius:3px;left:' + (v >= 0 ? 50 : 50 - wd) + '%;width:' + wd + '%;background:' + col));
+    r.appendChild(el('div', 'color:var(--soft)', SECT[s])); r.appendChild(track); r.appendChild(el('div', 'text-align:right;font-weight:600;color:' + col, pct(v, 1), 'num')); return r;
+  }));
+  // plan
+  fill($('plan'), S.plan.slice(0, 6).map(function (p) { var flag = String(p[1]).charAt(0) === '!', r = el('div', 'padding:6px 0;font-size:14px', null, 'row line'); r.appendChild(el('div', '', p[0])); r.appendChild(el('div', 'font-weight:700;white-space:nowrap', String(p[1]).replace(/^!/, ''), 'num' + (flag ? ' dn' : ''))); return r; }));
+  // names
+  var today = new Date(nyDate() + 'T00:00:00');
+  fill($('names'), NAMES.length ? NAMES.map(function (n) {
+    var q = D.q[n.t], a = DAY.sma200[n.t], above = q && a ? q.c > a : null, e = DAY.earn[n.t], days = e ? Math.round((new Date(e + 'T00:00:00') - today) / 864e5) : null;
+    var r = el('div', 'display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1fr) 84px;align-items:center;gap:8px;padding:4px 0;font-size:13px', null, 'line');
+    r.appendChild(el('div', 'font-size:15px;font-weight:700', n.t, 'num'));
+    r.appendChild(el('div', 'white-space:nowrap;color:' + (above === false ? 'var(--dn)' : 'var(--soft)'), above == null ? '—' : above ? 'Above 200-day' : 'Below 200-day'));
+    r.appendChild(el('div', 'white-space:nowrap', days == null ? 'No earnings date' : days <= 0 ? 'Earnings today' : 'Earnings in ' + days + 'd', 'mute'));
+    r.appendChild(el('div', '', n.due ? 'Review due' : 'Intact', 'tag' + (n.due ? ' due' : ''))); return r;
+  }) : [el('div', 'font-size:14px;color:var(--mute)', 'Add your tickers in settings.')]);
+  // next up
+  var ev = S.events.map(function (e) { return {d:e[0], w:e[1]}; }).concat(NAMES.filter(function (n) { return DAY.earn[n.t]; }).map(function (n) { return {d:DAY.earn[n.t], w:n.t + ' earnings'}; }))
+    .filter(function (e) { return e.d >= nyDate(); }).sort(function (a, b) { return a.d < b.d ? -1 : 1; }).slice(0, 4);
+  fill($('events'), ev.map(function (e) { var d = el('div', 'font-size:13px;white-space:nowrap'); d.appendChild(el('span', 'font-weight:700;color:var(--amber)', new Date(e.d + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}), 'num')); d.appendChild(document.createTextNode(' ' + e.w)); return d; }));
+}
+function drawSpark(spy){
+  var p = DAY.spark; if (!spy || p.length < 2) { svg($('spark'), ''); return; }
+  var lo = Math.min.apply(null, p.concat([spy.pc])), hi = Math.max.apply(null, p.concat([spy.pc])), rng = hi - lo || 1, col = spy.d >= 0 ? '#5FD6B3' : '#F08A52';
+  var y = function (v) { return (84 - (v - lo) / rng * 78).toFixed(1); }, pts = p.map(function (v, i) { return (i / (p.length - 1) * 196).toFixed(1) + ',' + y(v); });
+  svg($('spark'), '<line x1="0" y1="' + y(spy.pc) + '" x2="200" y2="' + y(spy.pc) + '" stroke="#2B3748" stroke-dasharray="4 4"/><polyline points="' + pts.join(' ') + '" fill="none" stroke="' + col + '" stroke-width="2.5" stroke-linejoin="round"/>');
+}
+var newsIdx = 0;
+function renderNews(){
+  var box = $('news'), n = D.news[newsIdx % (D.news.length || 1)];
+  if (!n) { fill(box, [el('div', 'position:absolute;inset:0;display:flex;align-items:center;font-size:13px;color:var(--mute)', NAMES.length ? 'No news on your names today' : '')]); return; }
+  var row = el('div', 'position:absolute;inset:0;display:flex;align-items:center;gap:10px', null, 'reveal');
+  row.appendChild(el('div', 'flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--soft);border:1px solid #3A475A;padding:3px 8px;border-radius:6px', n.t));
+  row.appendChild(el('div', 'flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', n.h));
+  row.appendChild(el('div', 'flex:none;font-size:12px;color:var(--mute)', ptTime(n.at) + ' PT'));
+  fill(box, [row]);
+}
+
+// ---------- settings panel ----------
+function lines(a){ return a.map(function (r) { return r.join(' | '); }).join('\n'); }
+function parse(t){ return t.split('\n').map(function (l) { var i = l.indexOf('|'); return i < 0 ? null : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(function (r) { return r && r[0]; }); }
+$('gear').onclick = function () { $('fFh').value = S.fh; $('fTd').value = S.td; $('fNames').value = S.names.join('\n'); $('fPlan').value = lines(S.plan); $('fEvents').value = lines(S.events); $('fPosture').value = S.posture; $('panel').className = 'on'; };
+$('fCancel').onclick = function () { $('panel').className = ''; };
+$('form').onsubmit = function (e) { e.preventDefault(); store('mb.settings', {fh:$('fFh').value.trim(), td:$('fTd').value.trim(), names:$('fNames').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean), plan:parse($('fPlan').value), events:parse($('fEvents').value), posture:$('fPosture').value}); try { localStorage.removeItem('mb.daily'); } catch (x) {} location.hash = ''; location.reload(); };
+
+// ---------- start ----------
+function fit(){ var k = Math.min(innerWidth / 1280, innerHeight / 800); $('stage').style.transform = 'translate(' + (innerWidth - 1280 * k) / 2 + 'px,' + (innerHeight - 800 * k) / 2 + 'px) scale(' + k + ')'; }
+addEventListener('resize', fit); fit();
+function tick(){
+  var open = D.status && D.status.isOpen, since = Date.now() - D.lastTry;
+  if (S.fh && since >= (open || !D.status ? 5 : 30) * 60000 - 5000) cycleQuotes(); else render();
+  if (S.fh && NAMES.length && Date.now() - D.lastNews >= 30 * 60000) cycleNews();
+  if (DAY.date !== nyDate()) location.reload();
+}
+function demo(){
+  $('demoPill').style.display = '';
+  NAMES = ['AAA','BBB','CCC','DDD!','EEE','FFF','GGG','HHH','III','JJJ'].map(function (s) { return {t:s.replace('!', ''), due:s.indexOf('!') > 0}; });
+  S.plan = [['Positions held','!24 · limit 20'],['Next index tranche','Jan 5'],['Rulings not yet acted on','2'],['Reviews due','1'],['Trades without a ruling · 30 days','0'],['Council quarterly review','After Feb 16']];
+  var set = function (s, c, dp) { D.q[s] = {c:c, dp:dp, d:c * dp / 100, pc:c / (1 + dp / 100)}; };
+  set('SPY', 671.4, 0.58); set('QQQ', 598.12, 0.91); set('IWM', 241.66, -0.34); set('IEF', 96, 0.1); set('HYG', 80, 0.1); set('VIXY', 40, -1);
+  [1.2,0.8,0.6,0.4,0.3,0.1,-0.1,-0.3,-0.5,-0.7,-1.1].forEach(function (v, i) { var s = Object.keys(SECT)[i]; set(s, 100, v); DAY.sma50[s] = i < 7 ? 97 : 103; });
+  NAMES.forEach(function (n, i) { set(n.t, 100, 0); DAY.sma200[n.t] = i === 3 ? 108 : 92; if (i % 3 !== 2) DAY.earn[n.t] = nyDate(new Date(Date.now() + (12 + i * 7) * 864e5)); });
+  DAY.sma200.SPY = 651; DAY.sma200.QQQ = 570; DAY.sma200.IWM = 246; DAY.sma125.SPY = 655; DAY.sma50.IEF = 95; DAY.sma50.VIXY = 43; DAY.ret20 = {SPY:0.03, TLT:0.0, HYG:0.01, IEF:0.004};
+  DAY.spark = [668,667.5,668.4,668.1,669.2,668.8,669.6,669.3,670.2,669.9,670.8,670.5,671.4];
+  D.status = {isOpen:true}; D.lastGood = Date.now(); D.news = [{t:'DDD', h:'Sample headline: company raises its full-year outlook', at:Date.now() - 6e5}];
+  render(); renderNews();
+}
+if (DEMO) demo();
+else {
+  render(); renderNews();
+  if (S.fh) { cycleQuotes().then(function () { if (NAMES.length) { cycleEarnings(); cycleNews(); } }); }
+  if (S.td) { dailyStep(); setInterval(dailyStep, 62000); }
+  setInterval(tick, 60000);
+  setInterval(function () { if (D.news.length > 1) { newsIdx++; renderNews(); } }, 20000);
+}
+</script>
+</body>
+</html>
