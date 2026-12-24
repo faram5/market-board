@@ -148,6 +148,8 @@ body{color:var(--text);font-family:Inter,system-ui,sans-serif}
     <label>Your plan, one line each: Label | value. Start a value with ! to flag it<textarea id="fPlan" spellcheck="false"></textarea></label>
     <label>Calendar, one line each: YYYY-MM-DD | what<textarea id="fEvents" spellcheck="false"></textarea></label>
     <label>Council posture<select id="fPosture"><option>NORMAL</option><option>CAUTIOUS</option><option>DEFENSIVE</option></select></label>
+    <label style="grid-column:1/3">Setting up another device? Copy this device's settings code, then paste it here on the other device. The code holds your keys, so keep it to yourself.
+      <span style="display:flex;gap:10px"><input id="fCode" autocomplete="off" spellcheck="false" placeholder="Paste a settings code here" style="flex:1;min-width:0"><button type="button" id="fCopy" style="padding:0 16px">Copy settings code</button></span></label>
     <button type="button" id="fCancel">Cancel</button>
     <button type="submit" class="go">Save and reload</button>
   </form>
@@ -155,6 +157,8 @@ body{color:var(--text);font-family:Inter,system-ui,sans-serif}
 
 <script>
 'use strict';
+if (location.protocol === 'http:' && /github\.io$/.test(location.hostname)) location.replace('https:' + location.href.slice(5));
+var VERSION = '3';
 // ---------- settings (kept on this device only) ----------
 var DEF = {fh:'', td:'', names:[], posture:'CAUTIOUS',
   plan:[['Positions held','—'],['Next index tranche','—'],['Rulings not yet acted on','—'],['Reviews due','—'],['Trades without a ruling · 30 days','—'],['Council quarterly review','—']],
@@ -169,7 +173,8 @@ var D = {q:{}, status:null, news:[], lastGood:0, lastTry:0, lastNews:0, failed:f
 function uniq(a){ return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
 function nyDate(d){ return new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(d || new Date()); }
 function ptTime(ms){ return new Date(ms).toLocaleTimeString('en-US', {timeZone:'America/Los_Angeles', hour:'numeric', minute:'2-digit'}); }
-var DAY = store('mb.daily'); if (!DAY || DAY.date !== nyDate()) DAY = {date:nyDate(), sma200:{}, sma50:{}, sma125:{}, ret20:{}, earn:{}, done:[], earnDone:false, spark:[]};
+var DAY = store('mb.daily'); if (!DAY || DAY.date !== nyDate()) DAY = {date:nyDate(), sma200:{}, sma50:{}, sma125:{}, ret20:{}, earn:{}, done:[], earnDone:false, spark:[], tries:{}};
+if (!DAY.tries) DAY.tries = {};
 function saveDay(){ store('mb.daily', DAY); }
 
 // ---------- tiny DOM helpers (text is always set as text, never as HTML) ----------
@@ -222,17 +227,27 @@ function cycleEarnings(){
   var from = nyDate(), to = nyDate(new Date(Date.now() + 100 * 864e5));
   return Promise.all(NAMES.map(function (n) { return fh('calendar/earnings', {symbol:n.t, from:from, to:to}).then(function (j) { var a = (j && j.earningsCalendar || []).map(function (x) { return x.date; }).sort(); if (a[0]) DAY.earn[n.t] = a[0]; }).catch(function () {}); })).then(function () { DAY.earnDone = true; saveDay(); render(); });
 }
-// Twelve Data allows 8 requests a minute on the free plan, so the daily numbers load in five steps, one a minute.
+// Market-wide daily numbers come from data.json, which a free daily job in the repository refreshes for every device.
+var MARKET_OK = false;
+function loadShared(){
+  return fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j || !j.date || j.date < nyDate(new Date(Date.now() - 5 * 864e5))) return;
+    ['sma200','sma50','sma125','ret20'].forEach(function (k) { Object.assign(DAY[k], j[k] || {}); });
+    MARKET_OK = true; D.tdErr = ''; saveDay(); render();
+  }).catch(function () {});
+}
+// Twelve Data's free plan allows 8 requests a minute, so anything fetched on this device goes one step a minute.
+// With data.json present, only your own tickers are fetched here; your list never leaves the device.
 function dailyStep(){
-  var t200 = uniq(['SPY','QQQ','IWM'].concat(NAMES.map(function (n) { return n.t; }))), f50 = Object.keys(SECT).concat(['IEF','VIXY']);
-  var steps = [
-    function () { return sma(200, t200.slice(0, 7), DAY.sma200); },
-    function () { return Promise.all([sma(200, t200.slice(7), DAY.sma200), sma(125, ['SPY'], DAY.sma125)]); },
-    function () { return sma(50, f50.slice(0, 7), DAY.sma50); },
-    function () { return sma(50, f50.slice(7), DAY.sma50); },
-    function () { var l = ['SPY','TLT','HYG','IEF']; return td('time_series', {symbol:l.join(','), interval:'1day', outputsize:21}).then(function (j) { var got = perSym(j, l, function (v) { return v.length > 20 ? v[0].close / v[20].close - 1 : null; }); if (!Object.keys(got).length) throw new Error('empty'); Object.assign(DAY.ret20, got); }); }
-  ];
-  for (var i = 0; i < steps.length; i++) if (DAY.done.indexOf(i) < 0) { (function (k) { steps[k]().then(function () { DAY.done.push(k); D.tdErr = ''; saveDay(); render(); }).catch(function () { render(); }); })(i); return; }
+  var nm = NAMES.map(function (n) { return n.t; }).filter(function (t) { return DAY.sma200[t] == null && (DAY.tries[t] || 0) < 2; }).slice(0, 7);
+  var f50 = Object.keys(SECT).concat(['IEF','VIXY']), steps = [];
+  if (nm.length) steps.push([null, function () { nm.forEach(function (t) { DAY.tries[t] = (DAY.tries[t] || 0) + 1; }); saveDay(); return sma(200, nm, DAY.sma200); }]);
+  if (!MARKET_OK) steps.push(
+    ['m0', function () { return Promise.all([sma(200, ['SPY','QQQ','IWM'], DAY.sma200), sma(125, ['SPY'], DAY.sma125)]); }],
+    ['m1', function () { return sma(50, f50.slice(0, 7), DAY.sma50); }],
+    ['m2', function () { return sma(50, f50.slice(7), DAY.sma50); }],
+    ['m3', function () { var l = ['SPY','TLT','HYG','IEF']; return td('time_series', {symbol:l.join(','), interval:'1day', outputsize:21}).then(function (j) { var got = perSym(j, l, function (v) { return v.length > 20 ? v[0].close / v[20].close - 1 : null; }); if (!Object.keys(got).length) throw new Error('empty'); Object.assign(DAY.ret20, got); }); }]);
+  for (var i = 0; i < steps.length; i++) if (!steps[i][0] || DAY.done.indexOf(steps[i][0]) < 0) { (function (st) { st[1]().then(function () { if (st[0]) DAY.done.push(st[0]); D.tdErr = ''; saveDay(); render(); }).catch(function () { render(); }); })(steps[i]); return; }
 }
 
 // ---------- the three readings ----------
@@ -283,7 +298,7 @@ function render(){
   var w = weather(), wc = {Sunny:'var(--up)', Mixed:'var(--soft)', Stormy:'var(--dn)', Loading:'var(--mute)'}[w.state];
   svg($('wxIcon'), ICON[w.state]);
   $('wxLabel').textContent = w.state === 'Loading' ? 'Loading…' : w.state; $('wxLabel').style.color = wc;
-  $('wxNote').textContent = {Sunny:'Conditions favour stocks', Mixed:'Some help, some drag', Stormy:'Conditions work against stocks', Loading:D.tdErr || 'Daily numbers arrive over five minutes'}[w.state];
+  $('wxNote').textContent = {Sunny:'Conditions favour stocks', Mixed:'Some help, some drag', Stormy:'Conditions work against stocks', Loading:D.tdErr || 'Daily numbers are on their way'}[w.state];
   fill($('wxRows'), w.rows.map(function (r) { var d = el('div', 'padding:10px 0', null, 'row line'); d.appendChild(el('div', '', r[0])); d.appendChild(el('div', 'font-weight:600', r[1] == null ? '—' : (r[1] ? r[2] + ' · helping' : r[3] + ' · hurting'), r[1] == null ? 'mute' : r[1] ? 'up' : 'dn')); return d; }));
   // sentiment
   var sc = sentiment();
@@ -353,9 +368,13 @@ function renderNews(){
 // ---------- settings panel ----------
 function lines(a){ return a.map(function (r) { return r.join(' | '); }).join('\n'); }
 function parse(t){ return t.split('\n').map(function (l) { var i = l.indexOf('|'); return i < 0 ? null : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }).filter(function (r) { return r && r[0]; }); }
-$('gear').onclick = function () { $('fFh').value = S.fh; $('fTd').value = S.td; $('fNames').value = S.names.join('\n'); $('fPlan').value = lines(S.plan); $('fEvents').value = lines(S.events); $('fPosture').value = S.posture; $('panel').className = 'on'; };
+$('gear').onclick = function () { $('fCode').value = ''; $('fFh').value = S.fh; $('fTd').value = S.td; $('fNames').value = S.names.join('\n'); $('fPlan').value = lines(S.plan); $('fEvents').value = lines(S.events); $('fPosture').value = S.posture; $('panel').className = 'on'; };
 $('fCancel').onclick = function () { $('panel').className = ''; };
-$('form').onsubmit = function (e) { e.preventDefault(); store('mb.settings', {fh:$('fFh').value.trim(), td:$('fTd').value.trim(), names:$('fNames').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean), plan:parse($('fPlan').value), events:parse($('fEvents').value), posture:$('fPosture').value}); try { localStorage.removeItem('mb.daily'); } catch (x) {} location.hash = ''; location.reload(); };
+$('fCopy').onclick = function () { var code = btoa(unescape(encodeURIComponent(JSON.stringify(S)))), b = $('fCopy'); navigator.clipboard.writeText(code).then(function () { b.textContent = 'Copied'; }, function () { $('fCode').value = code; $('fCode').select(); b.textContent = 'Select and copy'; }); };
+$('form').onsubmit = function (e) { e.preventDefault();
+  var code = $('fCode').value.trim();
+  if (code) { try { var o = JSON.parse(decodeURIComponent(escape(atob(code)))); if (!o || !Array.isArray(o.names)) throw 0; store('mb.settings', o); } catch (x) { $('fCode').value = ''; $('fCode').placeholder = 'That code did not work. Copy it again and paste the whole thing.'; return; } }
+  else store('mb.settings', {fh:$('fFh').value.trim(), td:$('fTd').value.trim(), names:$('fNames').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean), plan:parse($('fPlan').value), events:parse($('fEvents').value), posture:$('fPosture').value}); try { localStorage.removeItem('mb.daily'); } catch (x) {} location.hash = ''; location.reload(); };
 
 // ---------- start ----------
 function fit(){ var k = Math.min(innerWidth / 1280, innerHeight / 800); $('stage').style.transform = 'translate(' + (innerWidth - 1280 * k) / 2 + 'px,' + (innerHeight - 800 * k) / 2 + 'px) scale(' + k + ')'; }
@@ -383,7 +402,9 @@ if (DEMO) demo();
 else {
   render(); renderNews();
   if (S.fh) { cycleQuotes().then(function () { if (NAMES.length) { cycleEarnings(); cycleNews(); } }); }
-  if (S.td) { dailyStep(); setInterval(dailyStep, 62000); }
+  loadShared().then(function () { if (S.td) { dailyStep(); setInterval(dailyStep, 62000); } });
+  setInterval(loadShared, 3600000);
+  setInterval(function () { fetch('version.txt?t=' + Date.now(), {cache:'no-store'}).then(function (r) { return r.ok ? r.text() : VERSION; }).then(function (t) { if (t.trim() !== VERSION) location.reload(); }).catch(function () {}); }, 600000);
   setInterval(tick, 60000);
   setInterval(function () { if (D.news.length > 1) { newsIdx++; renderNews(); } }, 20000);
 }
